@@ -1,0 +1,17 @@
+{
+  "name": "Kas Pengajian AL Hikmah",
+  "short_name": "Kas AL Hikmah",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f6f2",
+  "theme_color": "#14532d",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
