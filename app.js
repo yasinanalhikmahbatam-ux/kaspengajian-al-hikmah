@@ -1,19 +1,880 @@
-const $=id=>document.getElementById(id);let token="",user=null,transactions=[];const money=n=>new Intl.NumberFormat("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}).format(Number(n)||0);const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);$("date").value=today();$("from").value=new Date().getFullYear()+"-01-01";$("to").value=today();
-const cats={Pemasukan:["Iuran/kontribusi","Infak","Sedekah","Donasi","Bantuan","Lainnya"],Pengeluaran:["Konsumsi","Transportasi","Perlengkapan","Santunan","Operasional","Lainnya"]};function setCats(){$("category").innerHTML=cats[$("type").value].map(x=>`<option>${x}</option>`).join("")} $("type").onchange=setCats;setCats();
-function api(action,params={}){return new Promise((resolve,reject)=>{if(!window.APP_CONFIG.API_URL.startsWith("https://script.google.com"))return reject(Error("Atur URL Web App pada config.js terlebih dahulu."));const cb="cb"+Math.random().toString(36).slice(2),s=document.createElement("script"),timer=setTimeout(()=>{clean();reject(Error("Koneksi ke server habis waktu."))},20000);function clean(){clearTimeout(timer);delete window[cb];s.remove()}window[cb]=d=>{clean();d?.ok?resolve(d):reject(Error(d?.error||"Permintaan gagal"))};s.onerror=()=>{clean();reject(Error("Tidak dapat terhubung ke server"))};s.src=window.APP_CONFIG.API_URL+"?callback="+cb+"&action="+encodeURIComponent(action)+"&token="+encodeURIComponent(token)+"&_="+Date.now()+"&"+new URLSearchParams(params);document.body.appendChild(s)})}
-function post(data){return new Promise((resolve,reject)=>{const frame=document.createElement("iframe");frame.name="f"+Date.now();frame.hidden=true;document.body.append(frame);const form=document.createElement("form");form.method="POST";form.action=window.APP_CONFIG.API_URL;form.target=frame.name;form.hidden=true;Object.entries({...data,token}).forEach(([k,v])=>{let i=document.createElement("input");i.name=k;i.value=v;form.append(i)});document.body.append(form);let done=false;const finish=(ok,msg)=>{if(done)return;done=true;clearTimeout(timer);form.remove();frame.remove();ok?resolve():reject(Error(msg||"Gagal menyimpan"))};const timer=setTimeout(()=>finish(false,"Waktu penyimpanan habis."),25000);const listener=e=>{if(e.data?.source!=="alhikmah")return;window.removeEventListener("message",listener);finish(e.data.ok,e.data.message)};window.addEventListener("message",listener);form.submit()})}
-$("loginForm").onsubmit=async e=>{e.preventDefault();$("loginMsg").textContent="Memeriksa akun…";try{const r=await api("login",{username:$("username").value,password:$("password").value});token=r.token;user=r.user;showApp();await loadAll()}catch(err){$("loginMsg").textContent=err.message}};
-function showApp(){$("login").hidden=true;$("app").hidden=false;$("who").textContent=user.name+" · "+user.role;$("userNav").hidden=user.role!=="Admin";if(user.role!=="Admin")$("users").classList.remove("active")}
-$("logout").onclick=async()=>{try{await api("logout")}catch(e){}token="";user=null;$("app").hidden=true;$("login").hidden=false;$("password").value=""};
-document.querySelectorAll(".nav").forEach(b=>b.onclick=()=>goto(b.dataset.page));document.querySelectorAll("[data-goto]").forEach(b=>b.onclick=()=>goto(b.dataset.goto));function goto(p){document.querySelectorAll(".nav").forEach(x=>x.classList.toggle("active",x.dataset.page===p));document.querySelectorAll(".page").forEach(x=>x.classList.toggle("active",x.id===p));if(p==="users"&&user.role!=="Admin")return;if(p==="reports")makeReport()}
-async function loadAll(){try{const r=await api("list");transactions=r.transactions||[];render();if(user.role==="Admin"){const u=await api("users");$("userRows").innerHTML=u.users.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.username)}</td><td>${esc(x.role)}</td><td>Aktif</td></tr>`).join("")}}catch(e){toast(e.message)}}
-function render(){let inc=transactions.filter(x=>x.type==="Pemasukan").reduce((a,x)=>a+ +x.amount,0),out=transactions.filter(x=>x.type==="Pengeluaran").reduce((a,x)=>a+ +x.amount,0);$("balance").textContent=money(inc-out);$("income").textContent=money(inc);$("expense").textContent=money(out);const latest=transactions.slice(0,8);$("recent").innerHTML=latest.map(rowHTML).join("")||'<tr><td colspan="5">Belum ada transaksi.</td></tr>';$("rows").innerHTML=filterRows().map(rowHTML).join("")||'<tr><td colspan="5">Belum ada transaksi.</td></tr>'}
-function rowHTML(r){return `<tr><td>${fmt(r.date)}</td><td>${esc(r.type)}<span class="tiny">${esc(r.category)}</span></td><td>${esc(r.description)}<span class="tiny">${esc(r.recorder||"")}</span></td><td class="right ${r.type==="Pemasukan"?"pos":"neg"}">${r.type==="Pemasukan"?"+":"−"} ${money(r.amount)}</td><td><button class="receipt-btn" onclick='receipt(${JSON.stringify(r).replace(/'/g,"&#39;")})'>Kuitansi</button></td></tr>`}
-function filterRows(){let q=$("search").value.toLowerCase();return transactions.filter(r=>[r.description,r.category,r.type].join(" ").toLowerCase().includes(q))}
-$("search").oninput=()=>{$("rows").innerHTML=filterRows().map(rowHTML).join("")};
-$("txForm").onsubmit=async e=>{e.preventDefault();let b=e.submitter;b.disabled=true;try{await post({action:"add",date:$("date").value,type:$("type").value,category:$("category").value,amount:$("amount").value,description:$("description").value});$("description").value="";$("amount").value="";$("txMsg").textContent="Transaksi tersimpan.";await loadAll()}catch(err){$("txMsg").textContent=err.message}finally{b.disabled=false}};
-function receipt(r){const w=window.open("","_blank","width=650,height=700");if(!w){toast("Izinkan pop-up untuk mencetak kuitansi.");return}w.document.write(`<!doctype html><html><head><title>Kuitansi Kas AL Hikmah</title><style>body{font:14px Arial;padding:35px;color:#222}.paper{max-width:540px;margin:auto;border:1px solid #bbb;padding:28px}.center{text-align:center}h2{margin:0 0 4px}.line{border-top:1px dashed #888;margin:20px 0}.row{display:flex;justify-content:space-between;margin:12px 0}.amount{font-size:22px;font-weight:bold}.sign{display:flex;justify-content:space-between;margin-top:55px;text-align:center}.sign div{width:42%}@media print{button{display:none}}</style></head><body><div class="paper"><div class="center"><h2>Pengajian AL Hikmah</h2><div>KUITANSI ${r.type.toUpperCase()}</div></div><div class="line"></div><div class="row"><span>No. referensi</span><b>${esc(r.id||"-")}</b></div><div class="row"><span>Tanggal</span><b>${fmt(r.date)}</b></div><div class="row"><span>Kategori</span><b>${esc(r.category)}</b></div><div class="row"><span>Keterangan</span><b>${esc(r.description)}</b></div><div class="line"></div><div class="row"><b>Jumlah</b><b class="amount">${money(r.amount)}</b></div><div class="sign"><div>Penerima / Bendahara<br><br><br>(....................)</div><div>Pengurus<br><br><br>(....................)</div></div></div><script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close()}
-function makeReport(){let from=$("from").value,to=$("to").value;if(!from||!to||from>to)return;let list=transactions.filter(r=>r.date>=from&&r.date<=to),inc=list.filter(r=>r.type==="Pemasukan").reduce((a,x)=>a+ +x.amount,0),out=list.filter(r=>r.type==="Pengeluaran").reduce((a,x)=>a+ +x.amount,0);$("report").innerHTML=`<h3>LAPORAN KEUANGAN<br>PENGAJIAN AL HIKMAH</h3><p class="muted">Periode ${fmt(from)} s.d. ${fmt(to)}</p><div class="report-summary"><div>Total pemasukan<b>${money(inc)}</b></div><div>Total pengeluaran<b>${money(out)}</b></div><div>Selisih periode<b>${money(inc-out)}</b></div></div><div class="tablewrap"><table><thead><tr><th>Tanggal</th><th>Jenis</th><th>Kategori</th><th>Keterangan</th><th class="right">Nominal</th></tr></thead><tbody>${list.map(r=>`<tr><td>${fmt(r.date)}</td><td>${esc(r.type)}</td><td>${esc(r.category)}</td><td>${esc(r.description)}</td><td class="right">${money(r.amount)}</td></tr>`).join("")||'<tr><td colspan="5">Tidak ada transaksi pada periode ini.</td></tr>'}</tbody></table></div>`}
-$("generate").onclick=makeReport;$("pdf").onclick=()=>{makeReport();goto("reports");window.print()};$("refresh").onclick=loadAll;
-$("userForm").onsubmit=async e=>{e.preventDefault();try{await post({action:"createUser",name:$("newName").value,username:$("newUsername").value,password:$("newPassword").value,role:$("newRole").value});$("userMsg").textContent="Akun berhasil dibuat.";e.target.reset();await loadAll()}catch(err){$("userMsg").textContent=err.message}};
-function fmt(s){let d=new Date(s+"T00:00:00");return isNaN(d)?s:d.toLocaleDateString("id-ID",{day:"2-digit",month:"short",year:"numeric"})}function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}function toast(s){$("toast").textContent=s;$("toast").classList.add("show");setTimeout(()=>$("toast").classList.remove("show"),3500)}if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+
+"use strict";
+
+/* =========================================
+   KAS PENGAJIAN AL HIKMAH
+   Frontend Application
+========================================= */
+
+const $ = id => document.getElementById(id);
+
+let token = "";
+let user = null;
+let transactions = [];
+
+const money = value =>
+  new Intl.NumberFormat("id-ID", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0
+  }).format(Number(value) || 0);
+
+const today = () => {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 10);
+};
+
+const cats = {
+  Pemasukan: [
+    "Iuran/kontribusi",
+    "Infak",
+    "Sedekah",
+    "Donasi",
+    "Bantuan",
+    "Lainnya"
+  ],
+  Pengeluaran: [
+    "Konsumsi",
+    "Transportasi",
+    "Perlengkapan",
+    "Santunan",
+    "Operasional",
+    "Lainnya"
+  ]
+};
+
+/* =========================================
+   UTILITAS
+========================================= */
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[char]));
+}
+
+function fmt(value) {
+  const d = new Date(value + "T00:00:00");
+
+  if (isNaN(d)) return value;
+
+  return d.toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric"
+  });
+}
+
+function toast(message) {
+  const el = $("toast");
+  if (!el) return;
+
+  el.textContent = message;
+  el.classList.add("show");
+
+  setTimeout(() => {
+    el.classList.remove("show");
+  }, 3500);
+}
+
+function setMessage(id, message) {
+  const el = $(id);
+  if (el) el.textContent = message;
+}
+
+/* =========================================
+   KONFIGURASI API
+========================================= */
+
+function getApiUrl() {
+  const url = window.APP_CONFIG?.API_URL;
+
+  if (!url || !url.startsWith("https://script.google.com")) {
+    throw new Error(
+      "Konfigurasi server tidak ditemukan. Periksa file config.js."
+    );
+  }
+
+  return url;
+}
+
+/* =========================================
+   REQUEST GET - JSONP
+========================================= */
+
+function api(action, params = {}) {
+  return new Promise((resolve, reject) => {
+    let apiUrl;
+
+    try {
+      apiUrl = getApiUrl();
+    } catch (error) {
+      reject(error);
+      return;
+    }
+
+    const callbackName =
+      "callback_" + Math.random().toString(36).slice(2);
+
+    const script = document.createElement("script");
+
+    const query = new URLSearchParams({
+      callback: callbackName,
+      action,
+      token,
+      _: Date.now(),
+      ...params
+    });
+
+    let finished = false;
+
+    const timer = setTimeout(() => {
+      finish();
+      reject(new Error("Koneksi server habis waktu."));
+    }, 20000);
+
+    function finish() {
+      if (finished) return;
+      finished = true;
+
+      clearTimeout(timer);
+      delete window[callbackName];
+      script.remove();
+    }
+
+    window[callbackName] = response => {
+      finish();
+
+      if (response?.ok) {
+        resolve(response);
+      } else {
+        reject(
+          new Error(response?.error || "Permintaan gagal.")
+        );
+      }
+    };
+
+    script.onerror = () => {
+      finish();
+      reject(new Error("Tidak dapat terhubung ke server."));
+    };
+
+    script.src = apiUrl + "?" + query.toString();
+
+    document.body.appendChild(script);
+  });
+}
+
+/* =========================================
+   REQUEST POST
+========================================= */
+
+function post(data) {
+  return new Promise((resolve, reject) => {
+    let apiUrl;
+
+    try {
+      apiUrl = getApiUrl();
+    } catch (error) {
+      reject(error);
+      return;
+    }
+
+    const frame = document.createElement("iframe");
+    frame.name = "frame_" + Date.now();
+    frame.hidden = true;
+
+    document.body.appendChild(frame);
+
+    const form = document.createElement("form");
+    form.method = "POST";
+    form.action = apiUrl;
+    form.target = frame.name;
+    form.hidden = true;
+
+    Object.entries({
+      ...data,
+      token
+    }).forEach(([key, value]) => {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = key;
+      input.value = value ?? "";
+      form.appendChild(input);
+    });
+
+    document.body.appendChild(form);
+
+    let finished = false;
+
+    const timer = setTimeout(() => {
+      finish(false, "Waktu penyimpanan habis.");
+    }, 25000);
+
+    function finish(success, message) {
+      if (finished) return;
+      finished = true;
+
+      clearTimeout(timer);
+      window.removeEventListener("message", listener);
+
+      form.remove();
+      frame.remove();
+
+      if (success) {
+        resolve();
+      } else {
+        reject(new Error(message || "Gagal menyimpan data."));
+      }
+    }
+
+    function listener(event) {
+      if (event.data?.source !== "alhikmah") return;
+
+      finish(
+        event.data.ok,
+        event.data.message
+      );
+    }
+
+    window.addEventListener("message", listener);
+
+    form.submit();
+  });
+}
+
+/* =========================================
+   KATEGORI TRANSAKSI
+========================================= */
+
+function setCats() {
+  const type = $("type");
+  const category = $("category");
+
+  if (!type || !category) return;
+
+  category.innerHTML = cats[type.value]
+    .map(item => `<option value="${esc(item)}">${esc(item)}</option>`)
+    .join("");
+}
+
+/* =========================================
+   LOGIN
+========================================= */
+
+async function handleLogin(event) {
+  event.preventDefault();
+
+  setMessage("loginMsg", "Memeriksa akun...");
+
+  const button = event.submitter;
+  if (button) button.disabled = true;
+
+  try {
+    const response = await api("login", {
+      username: $("username").value.trim(),
+      password: $("password").value
+    });
+
+    token = response.token;
+    user = response.user;
+
+    if (!user || !token) {
+      throw new Error("Data login dari server tidak lengkap.");
+    }
+
+    showApp();
+
+    await loadAll();
+
+    setMessage("loginMsg", "");
+
+  } catch (error) {
+    setMessage("loginMsg", error.message);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+function showApp() {
+  $("login").hidden = true;
+  $("app").hidden = false;
+
+  $("who").textContent =
+    user.name + " · " + user.role;
+
+  $("userNav").hidden = user.role !== "Admin";
+
+  if (user.role !== "Admin") {
+    $("users").classList.remove("active");
+  }
+}
+
+/* =========================================
+   LOGOUT
+========================================= */
+
+async function logout() {
+  try {
+    await api("logout");
+  } catch (error) {
+    // Sesi lokal tetap diakhiri.
+  }
+
+  token = "";
+  user = null;
+  transactions = [];
+
+  $("app").hidden = true;
+  $("login").hidden = false;
+  $("password").value = "";
+
+  setMessage("loginMsg", "");
+}
+
+/* =========================================
+   NAVIGASI
+========================================= */
+
+function goto(page) {
+  if (page === "users" && user?.role !== "Admin") {
+    toast("Hanya admin yang dapat membuka halaman pengguna.");
+    return;
+  }
+
+  document.querySelectorAll(".nav").forEach(button => {
+    button.classList.toggle(
+      "active",
+      button.dataset.page === page
+    );
+  });
+
+  document.querySelectorAll(".page").forEach(section => {
+    section.classList.toggle(
+      "active",
+      section.id === page
+    );
+  });
+
+  if (page === "reports") {
+    makeReport();
+  }
+}
+
+/* =========================================
+   MEMUAT DATA
+========================================= */
+
+async function loadAll() {
+  try {
+    const response = await api("list");
+
+    transactions = response.transactions || [];
+
+    render();
+
+    if (user?.role === "Admin") {
+      const usersResponse = await api("users");
+
+      $("userRows").innerHTML =
+        (usersResponse.users || [])
+          .map(item => `
+            <tr>
+              <td>${esc(item.name)}</td>
+              <td>${esc(item.username)}</td>
+              <td>${esc(item.role)}</td>
+              <td>Aktif</td>
+            </tr>
+          `)
+          .join("");
+    }
+
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+/* =========================================
+   DASHBOARD DAN RIWAYAT
+========================================= */
+
+function rowHTML(row, index) {
+  const sign =
+    row.type === "Pemasukan" ? "+" : "−";
+
+  const color =
+    row.type === "Pemasukan" ? "pos" : "neg";
+
+  return `
+    <tr>
+      <td>${fmt(row.date)}</td>
+
+      <td>
+        ${esc(row.type)}
+        <span class="tiny">${esc(row.category)}</span>
+      </td>
+
+      <td>
+        ${esc(row.description)}
+        <span class="tiny">${esc(row.recorder || "")}</span>
+      </td>
+
+      <td class="right ${color}">
+        ${sign} ${money(row.amount)}
+      </td>
+
+      <td>
+        <button
+          class="receipt-btn"
+          type="button"
+          data-receipt="${index}">
+          Kuitansi
+        </button>
+      </td>
+    </tr>
+  `;
+}
+
+function bindReceiptButtons(container) {
+  container.querySelectorAll("[data-receipt]").forEach(button => {
+    button.onclick = () => {
+      const index = Number(button.dataset.receipt);
+      const row = transactions[index];
+
+      if (row) receipt(row);
+    };
+  });
+}
+
+function render() {
+  const income = transactions
+    .filter(row => row.type === "Pemasukan")
+    .reduce((total, row) => total + Number(row.amount || 0), 0);
+
+  const expense = transactions
+    .filter(row => row.type === "Pengeluaran")
+    .reduce((total, row) => total + Number(row.amount || 0), 0);
+
+  $("balance").textContent = money(income - expense);
+  $("income").textContent = money(income);
+  $("expense").textContent = money(expense);
+
+  const recent = $("recent");
+
+  recent.innerHTML = transactions
+    .slice(0, 8)
+    .map(row => rowHTML(row, transactions.indexOf(row)))
+    .join("") ||
+    '<tr><td colspan="5">Belum ada transaksi.</td></tr>';
+
+  bindReceiptButtons(recent);
+
+  renderRows();
+}
+
+function filterRows() {
+  const query = $("search").value.toLowerCase();
+
+  return transactions
+    .map((row, index) => ({ row, index }))
+    .filter(item => {
+      const text = [
+        item.row.description,
+        item.row.category,
+        item.row.type
+      ].join(" ").toLowerCase();
+
+      return text.includes(query);
+    });
+}
+
+function renderRows() {
+  const rows = $("rows");
+
+  rows.innerHTML = filterRows()
+    .map(item => rowHTML(item.row, item.index))
+    .join("") ||
+    '<tr><td colspan="5">Belum ada transaksi.</td></tr>';
+
+  bindReceiptButtons(rows);
+}
+
+/* =========================================
+   TAMBAH TRANSAKSI
+========================================= */
+
+async function handleTransaction(event) {
+  event.preventDefault();
+
+  const button = event.submitter;
+  if (button) button.disabled = true;
+
+  setMessage("txMsg", "Menyimpan transaksi...");
+
+  try {
+    await post({
+      action: "add",
+      date: $("date").value,
+      type: $("type").value,
+      category: $("category").value,
+      amount: $("amount").value,
+      description: $("description").value.trim()
+    });
+
+    $("description").value = "";
+    $("amount").value = "";
+
+    setMessage("txMsg", "Transaksi berhasil disimpan.");
+
+    await loadAll();
+
+  } catch (error) {
+    setMessage("txMsg", error.message);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+/* =========================================
+   KUITANSI
+========================================= */
+
+function receipt(row) {
+  const win = window.open(
+    "",
+    "_blank",
+    "width=650,height=700"
+  );
+
+  if (!win) {
+    toast("Izinkan pop-up untuk mencetak kuitansi.");
+    return;
+  }
+
+  const title =
+    row.type === "Pemasukan"
+      ? "KUITANSI PEMASUKAN"
+      : "KUITANSI PENGELUARAN";
+
+  win.document.write(`
+    <!doctype html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <title>Kuitansi Kas AL Hikmah</title>
+
+      <style>
+        body {
+          font: 14px Arial;
+          padding: 35px;
+          color: #222;
+        }
+
+        .paper {
+          max-width: 540px;
+          margin: auto;
+          border: 1px solid #bbb;
+          padding: 28px;
+        }
+
+        .center {
+          text-align: center;
+        }
+
+        h2 {
+          margin: 0 0 4px;
+        }
+
+        .line {
+          border-top: 1px dashed #888;
+          margin: 20px 0;
+        }
+
+        .row {
+          display: flex;
+          justify-content: space-between;
+          gap: 15px;
+          margin: 12px 0;
+        }
+
+        .amount {
+          font-size: 22px;
+          font-weight: bold;
+        }
+
+        .sign {
+          display: flex;
+          justify-content: space-between;
+          margin-top: 55px;
+          text-align: center;
+        }
+
+        .sign div {
+          width: 42%;
+        }
+
+        @media print {
+          button {
+            display: none;
+          }
+        }
+      </style>
+    </head>
+
+    <body>
+      <div class="paper">
+
+        <div class="center">
+          <h2>Pengajian AL Hikmah</h2>
+          <div>${title}</div>
+        </div>
+
+        <div class="line"></div>
+
+        <div class="row">
+          <span>No. referensi</span>
+          <b>${esc(row.id || "-")}</b>
+        </div>
+
+        <div class="row">
+          <span>Tanggal</span>
+          <b>${esc(fmt(row.date))}</b>
+        </div>
+
+        <div class="row">
+          <span>Kategori</span>
+          <b>${esc(row.category)}</b>
+        </div>
+
+        <div class="row">
+          <span>Keterangan</span>
+          <b>${esc(row.description)}</b>
+        </div>
+
+        <div class="line"></div>
+
+        <div class="row">
+          <b>Jumlah</b>
+          <b class="amount">${money(row.amount)}</b>
+        </div>
+
+        <div class="sign">
+          <div>
+            Penerima / Bendahara
+            <br><br><br>
+            (....................)
+          </div>
+
+          <div>
+            Pengurus
+            <br><br><br>
+            (....................)
+          </div>
+        </div>
+
+      </div>
+
+      <script>
+        window.onload = () => window.print();
+      <\/script>
+
+    </body>
+    </html>
+  `);
+
+  win.document.close();
+}
+
+/* =========================================
+   LAPORAN KEUANGAN
+========================================= */
+
+function makeReport() {
+  const from = $("from").value;
+  const to = $("to").value;
+
+  if (!from || !to || from > to) {
+    setMessage("report", "Periksa rentang tanggal laporan.");
+    return;
+  }
+
+  const list = transactions.filter(row =>
+    row.date >= from && row.date <= to
+  );
+
+  const income = list
+    .filter(row => row.type === "Pemasukan")
+    .reduce((total, row) => total + Number(row.amount || 0), 0);
+
+  const expense = list
+    .filter(row => row.type === "Pengeluaran")
+    .reduce((total, row) => total + Number(row.amount || 0), 0);
+
+  $("report").innerHTML = `
+    <h3>
+      LAPORAN KEUANGAN<br>
+      PENGAJIAN AL HIKMAH
+    </h3>
+
+    <p class="muted">
+      Periode ${fmt(from)} s.d. ${fmt(to)}
+    </p>
+
+    <div class="report-summary">
+      <div>
+        Total pemasukan
+        <b>${money(income)}</b>
+      </div>
+
+      <div>
+        Total pengeluaran
+        <b>${money(expense)}</b>
+      </div>
+
+      <div>
+        Selisih periode
+        <b>${money(income - expense)}</b>
+      </div>
+    </div>
+
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Tanggal</th>
+            <th>Jenis</th>
+            <th>Kategori</th>
+            <th>Keterangan</th>
+            <th class="right">Nominal</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          ${
+            list.map(row => `
+              <tr>
+                <td>${fmt(row.date)}</td>
+                <td>${esc(row.type)}</td>
+                <td>${esc(row.category)}</td>
+                <td>${esc(row.description)}</td>
+                <td class="right">${money(row.amount)}</td>
+              </tr>
+            `).join("") ||
+            '<tr><td colspan="5">Tidak ada transaksi pada periode ini.</td></tr>'
+          }
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+/* =========================================
+   CETAK / SIMPAN PDF
+========================================= */
+
+function printReport() {
+  makeReport();
+  goto("reports");
+  window.print();
+}
+
+/* =========================================
+   TAMBAH PENGGUNA
+========================================= */
+
+async function handleUser(event) {
+  event.preventDefault();
+
+  if (user?.role !== "Admin") {
+    toast("Hanya admin yang dapat membuat pengguna.");
+    return;
+  }
+
+  const button = event.submitter;
+  if (button) button.disabled = true;
+
+  setMessage("userMsg", "Membuat akun...");
+
+  try {
+    await post({
+      action: "createUser",
+      name: $("newName").value.trim(),
+      username: $("newUsername").value.trim(),
+      password: $("newPassword").value,
+      role: $("newRole").value
+    });
+
+    setMessage("userMsg", "Akun berhasil dibuat.");
+
+    $("userForm").reset();
+
+    await loadAll();
+
+  } catch (error) {
+    setMessage("userMsg", error.message);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+/* =========================================
+   INISIALISASI APLIKASI
+========================================= */
+
+function initApp() {
+  if (!$("loginForm")) return;
+
+  $("date").value = today();
+  $("from").value = new Date().getFullYear() + "-01-01";
+  $("to").value = today();
+
+  setCats();
+
+  $("type").addEventListener("change", setCats);
+
+  $("loginForm").addEventListener("submit", handleLogin);
+  $("logout").addEventListener("click", logout);
+
+  $("txForm").addEventListener("submit", handleTransaction);
+  $("userForm").addEventListener("submit", handleUser);
+
+  $("search").addEventListener("input", renderRows);
+
+  $("generate").addEventListener("click", makeReport);
+  $("pdf").addEventListener("click", printReport);
+
+  $("refresh").addEventListener("click", loadAll);
+
+  document.querySelectorAll(".nav").forEach(button => {
+    button.addEventListener("click", () => {
+      goto(button.dataset.page);
+    });
+  });
+
+  document.querySelectorAll("[data-goto]").forEach(button => {
+    button.addEventListener("click", () => {
+      goto(button.dataset.goto);
+    });
+  });
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker
+        .register("./sw.js")
+        .catch(error => {
+          console.warn("Service Worker gagal:", error);
+        });
+    });
+  }
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initApp);
+} else {
+  initApp();
+}
