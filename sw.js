@@ -1,1 +1,82 @@
-const C="alhikmah-pwa-v2";const A=["./","./index.html","./style.css","./app.js","./config.js","./manifest.webmanifest","./icon.svg"];self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>c.addAll(A))));self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k))))));self.addEventListener("fetch",e=>{if(e.request.method!=="GET")return;const u=new URL(e.request.url);if(u.hostname.includes("script.google"))return;e.respondWith(caches.match(e.request).then(c=>c||fetch(e.request).then(r=>{caches.open(C).then(x=>x.put(e.request,r.clone()));return r}).catch(()=>caches.match("./index.html"))))});
+
+const CACHE_NAME = "alhikmah-pwa-v3";
+
+const FILES = [
+  "./",
+  "./index.html",
+  "./style.css",
+  "./app.js",
+  "./config.js",
+  "./manifest.webmanifest",
+  "./icon.svg"
+];
+
+self.addEventListener("install", event => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(async cache => {
+      await Promise.all(
+        FILES.map(async file => {
+          try {
+            const response = await fetch(file);
+            if (response.ok) {
+              await cache.put(file, response);
+            }
+          } catch (error) {
+            console.warn("File belum tersedia:", file);
+          }
+        })
+      );
+    })
+  );
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", event => {
+  event.waitUntil(
+    caches.keys().then(keys =>
+      Promise.all(
+        keys
+          .filter(key => key !== CACHE_NAME)
+          .map(key => caches.delete(key))
+      )
+    )
+  );
+  self.clients.claim();
+});
+
+self.addEventListener("fetch", event => {
+  const request = event.request;
+
+  if (request.method !== "GET") return;
+
+  const url = new URL(request.url);
+
+  if (url.origin !== self.location.origin) return;
+
+  event.respondWith(
+    fetch(request)
+      .then(response => {
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then(cache => {
+            cache.put(request, copy);
+          });
+        }
+        return response;
+      })
+      .catch(async () => {
+        const cached = await caches.match(request);
+
+        if (cached) return cached;
+
+        if (request.mode === "navigate") {
+          return caches.match("./index.html");
+        }
+
+        return new Response("File tidak ditemukan", {
+          status: 404,
+          headers: { "Content-Type": "text/plain" }
+        });
+      })
+  );
+});
