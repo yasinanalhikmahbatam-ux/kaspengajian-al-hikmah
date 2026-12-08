@@ -119,7 +119,7 @@ function api(action, params = {}) {
     }
 
     const callbackName =
-      "alhikmah_callback_" + Date.now() + "_" +
+      "callback_" + Date.now() + "_" +
       Math.random().toString(36).slice(2);
 
     const script = document.createElement("script");
