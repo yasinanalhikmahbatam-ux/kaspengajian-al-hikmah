@@ -119,54 +119,51 @@ function api(action, params = {}) {
     }
 
     const callbackName =
-      "callback_" + Math.random().toString(36).slice(2);
+      "alhikmah_callback_" + Date.now() + "_" +
+      Math.random().toString(36).slice(2);
 
     const script = document.createElement("script");
-
     const query = new URLSearchParams({
-      callback: callbackName,
+      ...params,
       action,
       token,
-      _: Date.now(),
-      ...params
+      callback: callbackName,
+      _: Date.now()
     });
 
     let finished = false;
-
-    const timer = setTimeout(() => {
-      finish();
-      reject(new Error("Koneksi server habis waktu."));
-    }, 20000);
+    let timer;
 
     function finish() {
       if (finished) return;
       finished = true;
-
       clearTimeout(timer);
       delete window[callbackName];
+      script.onerror = null;
       script.remove();
     }
 
+    timer = setTimeout(() => {
+      finish();
+      reject(new Error("Server tidak merespons dalam 30 detik. Periksa koneksi internet."));
+    }, 30000);
+
     window[callbackName] = response => {
       finish();
-
-      if (response?.ok) {
+      if (response && response.ok === true) {
         resolve(response);
       } else {
-        reject(
-          new Error(response?.error || "Permintaan gagal.")
-        );
+        reject(new Error(response?.error || "Permintaan ke server gagal."));
       }
     };
 
     script.onerror = () => {
       finish();
-      reject(new Error("Tidak dapat terhubung ke server."));
+      reject(new Error("Tidak dapat menghubungi server Google Apps Script."));
     };
 
-    script.src = apiUrl + "?" + query.toString();
-
-    document.body.appendChild(script);
+    script.src = apiUrl + (apiUrl.includes("?") ? "&" : "?") + query.toString();
+    document.head.appendChild(script);
   });
 }
 
@@ -270,48 +267,73 @@ function setCats() {
 async function handleLogin(event) {
   event.preventDefault();
 
+  const usernameEl = $("username");
+  const passwordEl = $("password");
+  const loginEl = $("login");
+  const appEl = $("app");
+
+  if (!usernameEl || !passwordEl || !loginEl || !appEl) {
+    setMessage("loginMsg", "Elemen halaman login tidak lengkap. Periksa index.html.");
+    return;
+  }
+
+  const username = usernameEl.value.trim();
+  const password = passwordEl.value;
+
+  if (!username || !password) {
+    setMessage("loginMsg", "Masukkan username dan password.");
+    return;
+  }
+
   setMessage("loginMsg", "Memeriksa akun...");
 
-  const button = event.submitter;
+  const button = event.submitter || $("loginButton");
   if (button) button.disabled = true;
 
   try {
-    const response = await api("login", {
-      username: $("username").value.trim(),
-      password: $("password").value
-    });
+    const response = await api("login", { username, password });
+
+    if (!response || !response.token || !response.user) {
+      throw new Error("Server merespons, tetapi data akun tidak lengkap.");
+    }
 
     token = response.token;
     user = response.user;
 
-    if (!user || !token) {
-      throw new Error("Data login dari server tidak lengkap.");
-    }
-
     showApp();
-
-    await loadAll();
-
+    passwordEl.value = "";
     setMessage("loginMsg", "");
 
+    await loadAll();
   } catch (error) {
-    setMessage("loginMsg", error.message);
+    token = "";
+    user = null;
+    loginEl.hidden = false;
+    appEl.hidden = true;
+    setMessage("loginMsg", error?.message || "Login gagal. Silakan coba lagi.");
   } finally {
     if (button) button.disabled = false;
   }
 }
 
 function showApp() {
-  $("login").hidden = true;
-  $("app").hidden = false;
+  const loginEl = $("login");
+  const appEl = $("app");
+  const whoEl = $("who");
+  const userNavEl = $("userNav");
 
-  $("who").textContent =
-    user.name + " · " + user.role;
+  if (!loginEl || !appEl || !whoEl || !userNavEl || !user) {
+    throw new Error("Tampilan aplikasi tidak lengkap. Periksa elemen login, app, who, dan userNav di index.html.");
+  }
 
-  $("userNav").hidden = user.role !== "Admin";
+  loginEl.hidden = true;
+  appEl.hidden = false;
+  whoEl.textContent = (user.name || user.username || "Pengguna") + " · " + (user.role || "");
+  userNavEl.hidden = user.role !== "Admin";
 
-  if (user.role !== "Admin") {
-    $("users").classList.remove("active");
+  const usersPage = $("users");
+  if (usersPage && user.role !== "Admin") {
+    usersPage.classList.remove("active");
   }
 }
 
